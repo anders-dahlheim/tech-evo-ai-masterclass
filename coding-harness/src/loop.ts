@@ -59,13 +59,37 @@ const tools: Record<string, (input: any) => Promise<string>> = {
   }),
 };
 
+function toolResult(value: string): string {
+  return `tool_result(${JSON.stringify(value)})`;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function extractToolCall(text: string): (() => Promise<string>) | null {
   for (const line of text.split("\n")) {
     const match = line.trim().match(/^tool:\s*(\w+)\((.*)\)$/);
     if (!match) continue;
-    const tool = tools[match[1]!]!;
-    const input = JSON.parse(match[2]!);
-    return async () => `tool_result(${JSON.stringify(await tool(input))})`;
+    const name = match[1]!;
+    const argsText = match[2]!;
+    const tool = tools[name];
+    if (!tool) {
+      return async () => toolResult(`Error: unknown tool "${name}"`);
+    }
+    let input: unknown;
+    try {
+      input = JSON.parse(argsText);
+    } catch (error) {
+      return async () => toolResult(`Error: invalid JSON arguments: ${errorMessage(error)}`);
+    }
+    return async () => {
+      try {
+        return toolResult(await tool(input));
+      } catch (error) {
+        return toolResult(`Error: ${errorMessage(error)}`);
+      }
+    };
   }
   return null;
 }
