@@ -1,10 +1,26 @@
 import { exec } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 interface Message {
   role: "system" | "user" | "assistant";
   content: string;
+}
+
+const SESSION_LOG = "session.jsonl";
+const TERMINAL_RESULT_MAX = 200;
+
+async function appendLog(message: Message): Promise<void> {
+  await appendFile(SESSION_LOG, `${JSON.stringify(message)}\n`);
+}
+
+async function record(message: Message): Promise<void> {
+  conversation.push(message);
+  await appendLog(message);
+}
+
+function shorten(text: string, max = TERMINAL_RESULT_MAX): string {
+  return text.length <= max ? text : `${text.slice(0, max)}…`;
 }
 
 async function sendMessages(conversation: Message[]) {
@@ -71,22 +87,25 @@ ${process.cwd().replace(/\\/g, "/")}
 </cwd>
 `;
 
-const conversation: Message[] = [{ role: "system", content: systemPrompt }];
+const conversation: Message[] = [];
 
 async function runLoop(prompt: string): Promise<void> {
-  conversation.push({ role: "user", content: prompt });
+  await record({ role: "user", content: prompt });
   while (true) {
     const reply = await sendMessages(conversation);
-    conversation.push({ role: "assistant", content: reply });
+    await record({ role: "assistant", content: reply });
     console.log(reply)
 
     const toolCall = extractToolCall(reply);
     if (toolCall === null) break;
 
     const output = await toolCall();
-    conversation.push({ role: "user", content: output });
+    await record({ role: "user", content: output });
+    console.log(shorten(output));
   }
 }
+
+await record({ role: "system", content: systemPrompt });
 
 process.stdin.setEncoding("utf8");
 process.stdout.write("> ");
