@@ -25,20 +25,27 @@ Checked `session.jsonl` without exiting. All five required lines were present:
 | 4 | `user` | Tool result with README contents |
 | 5 | `assistant` | Final answer (exit with Ctrl+D) |
 
-## Step 2: Turn failures into feedback — not started
+## Step 2: Turn failures into feedback — done
 
-Still need to catch tool failures and send the error text back to the model as the tool result. Cover:
+### What we built
 
-- Tool throws (e.g. `read` on a missing path)
-- Unknown tool name
-- Arguments that are not valid JSON
+In `extractToolCall` (`coding-harness/src/loop.ts`), failures become `tool_result("Error: ...")` instead of crashing:
 
-### Test 2: Recover — pending
+- Tool throws (e.g. `read` on a missing path) — try/catch around the tool run
+- Unknown tool name — `Error: unknown tool "..."`
+- Invalid JSON arguments — `Error: invalid JSON arguments: ...`
 
-Prompt: `Read docs/does-not-exist.md and tell me what it says.`
+### Test 2: Recover — passed
 
-Pass when:
+Prompt: `Read docs/does-not-exist.md and tell me what it says.`  
+Verified in `session.jsonl` (lines 6–10 from the restarted session):
 
-- [ ] Agent still runs and shows `>`
-- [ ] Answer says the file does not exist
-- [ ] Session log shows the error as a tool result
+| Criterion | Result |
+|---|---|
+| Agent still runs and shows `>` | Yes — loop continued after the failed `read` and produced a final answer |
+| Answer says the file does not exist | Yes — assistant: file doesn't exist / "no such file or directory" |
+| Session log shows the error as a tool result | Yes — `tool_result("Error: ENOENT: no such file or directory, open 'docs/does-not-exist.md'")` |
+
+Turn shape: user prompt → `read` tool call → error tool result → recovery answer.
+
+Part 2 minimum goal is complete.
