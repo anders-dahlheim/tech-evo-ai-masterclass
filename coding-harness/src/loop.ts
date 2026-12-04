@@ -1,6 +1,7 @@
 import { exec } from "node:child_process";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import OpenAI from "openai";
 
 interface Message {
   role: "system" | "user" | "assistant";
@@ -9,6 +10,11 @@ interface Message {
 
 const SESSION_LOG = "session.jsonl";
 const TERMINAL_RESULT_MAX = 200;
+
+const client = new OpenAI({
+  baseURL: "https://openrouter.ai/api/v1",
+  apiKey: process.env["OPENROUTER_API_KEY"],
+});
 
 async function appendLog(message: Message): Promise<void> {
   await appendFile(SESSION_LOG, `${JSON.stringify(message)}\n`);
@@ -23,21 +29,13 @@ function shorten(text: string, max = TERMINAL_RESULT_MAX): string {
   return text.length <= max ? text : `${text.slice(0, max)}…`;
 }
 
-async function sendMessages(conversation: Message[]) {
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${process.env["OPENROUTER_API_KEY"]!}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "deepseek/deepseek-v4-flash",
-      max_tokens: 4000,
-      messages: conversation,
-    }),
+async function sendMessages(conversation: Message[]): Promise<string> {
+  const data = await client.chat.completions.create({
+    model: "deepseek/deepseek-v4-flash",
+    max_tokens: 4000,
+    messages: conversation,
   });
-  const data = await response.json()
-  return data.choices[0].message.content;
+  return data.choices[0]!.message.content ?? "";
 }
 
 const tools: Record<string, (input: any) => Promise<string>> = {
