@@ -15,8 +15,8 @@ In `coding-harness/`:
   - `baseURL: "https://openrouter.ai/api/v1"`
   - `apiKey: process.env["OPENROUTER_API_KEY"]`
   - `client.chat.completions.create({ model, max_tokens, messages })`
-- Still return assistant text via `message.content ?? ""` (SDK types content as `string | null`).
-- Tools, regex parsing (`extractToolCall`), session log, and error-as-tool-result are unchanged.
+- Returned assistant text via `message.content ?? ""` (SDK types content as `string | null`).
+- At this step, tools still used text + regex; that changed in Native tool calling below.
 
 ### Part 2 regression — passed
 
@@ -36,6 +36,28 @@ status: 401
 
 Stack pointed at `sendMessages` → `runLoop`. The error names the cause (401 / missing auth), as required.
 
-## Native tool calling — not started
+## Native tool calling — done
 
-Next: send tool definitions in the request `tools` field, read `message.tool_calls`, return results with `role: "tool"` and `tool_call_id`, remove `extractToolCall` and the text format instructions from the system prompt. Then re-pass Part 2 tests and try reading two files in one turn.
+### What we built
+
+In `coding-harness/src/loop.ts`:
+
+- Tool schemas sent in the request `tools` field (`toolDefinitions`, JSON Schema per tool).
+- `sendMessages` returns the full assistant `message`; the harness records it as the API returned it (including `tool_calls` / reasoning fields when present).
+- Loop reads `message.tool_calls` and runs each call; results go back as `role: "tool"` with matching `tool_call_id`.
+- Removed `extractToolCall` and the text tool-format block from the system prompt (prompt keeps role + `<cwd>` only).
+- Unknown tool / invalid JSON / thrown tools still become error text in the tool result.
+- Local implementations live in `toolImplementations` (`read`, `write`, `edit`, `bash`).
+
+### Part 2 regression — passed
+
+Verified in `session.jsonl` (native session from the system line with cwd-only prompt):
+
+- Trace: user prompt → assistant `tool_calls` → `role:"tool"` result → Ctrl+D answer.
+- Recover: missing file → `role:"tool"` with ENOENT → answer says the file does not exist; agent keeps running.
+
+### Two-file / parallel tool calls — passed
+
+Prompt: `Read coding-harness/README.md and docs/lab-assignments.md`
+
+One assistant message contained **two** `tool_calls` (both `read`). The harness ran both, logged two `role:"tool"` lines with different `tool_call_id`s, then a final answer summarizing both files.
