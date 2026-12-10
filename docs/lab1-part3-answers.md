@@ -2,7 +2,7 @@
 
 Progress notes for [Part 3: Make it yours](lab-assignments.md#part-3-make-it-yours). Updated as we go.
 
-Chosen features so far: **Use the OpenAI SDK**, **Native tool calling**, then **Tell the model about its environment**.
+Chosen features so far: **Use the OpenAI SDK**, **Native tool calling**, **Tell the model about its environment**, then **Project instructions**.
 
 ## Use the OpenAI SDK — done
 
@@ -93,3 +93,28 @@ The harness side of this feature is solid: the facts are in the system prompt an
 The assignment’s “without a tool call” line is a weak pass criterion for a harness lab. It checks **model behavior**, not a hard property of the harness. With tools still available (`bash`, etc.), the model may re-check date/OS even when the prompt already has them. Forcing “no tools” would need extras the feature does not require (prompt rules, `tool_choice: "none"`, or not offering tools).
 
 A fairer “done when” for this feature: env facts appear in the system prompt in the log, and the answer matches those values — whether or not the model also calls a tool. We treat the feature as done on that basis.
+
+## Project instructions — done
+
+### What we built
+
+In `coding-harness/src/loop.ts`:
+
+- At start, `readProjectInstructions()` reads `AGENTS.md` from the cwd if it exists (missing file → skip).
+- Content is appended to the **system prompt** inside `<project_instructions>` (not a synthetic first user message): standing project rules sit with role + environment facts for the whole session.
+- Repo-root `AGENTS.md` used for the test includes `Answer in Swedish.` (plus a one-line ASCII-art instruction).
+
+### Test — passed
+
+Prompt (WSL, repo root): `How many days until Christmas?`
+
+Verified in repo-root `session.jsonl`:
+
+| Check | Result |
+|---|---|
+| Instruction in the session log | Yes — system message contains `<project_instructions>` with `Answer in Swedish.` |
+| Instruction changes answers | Yes — final reply in Swedish (`Det är **15 dagar** kvar till julafton…`) |
+
+### Soft instruction note
+
+`AGENTS.md` also said `Append every answer with a random ASCII art (one line only).` The model did append ASCII art (motif fine), but as **multiple lines**, so the “one line only” constraint was ignored. Same lesson as the environment feature: project instructions in context can steer behavior without guaranteeing every detail — especially formatting constraints — when the model still has freedom (and tools).

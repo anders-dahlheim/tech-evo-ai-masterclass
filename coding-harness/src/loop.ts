@@ -153,13 +153,24 @@ const isGitRepository = async (): Promise<boolean> => {
   }
 };
 
+const readProjectInstructions = async (): Promise<string | null> => {
+  try {
+    return await readFile(join(process.cwd(), "AGENTS.md"), "utf8");
+  } catch {
+    return null;
+  }
+};
+
 const buildSystemPrompt = async (): Promise<string> => {
   const cwd = process.cwd().replace(/\\/g, "/");
   const date = new Date().toISOString().slice(0, 10);
   const operatingSystem = `${os.type()} (${process.platform})`;
   const gitRepository = await isGitRepository();
+  const projectInstructions = await readProjectInstructions();
 
-  return `You are a coding assistant operating inside a coding agent harness. Help users inspect files, run commands, and modify code.
+  // Project instructions go in the system prompt (not a synthetic user message):
+  // they are standing rules for the whole session, same class as role + environment facts.
+  let prompt = `You are a coding assistant operating inside a coding agent harness. Help users inspect files, run commands, and modify code.
 
 <cwd>
 ${cwd}
@@ -174,6 +185,16 @@ ${operatingSystem}
 ${gitRepository}
 </git_repository>
 `;
+
+  if (projectInstructions !== null) {
+    prompt += `
+<project_instructions>
+${projectInstructions.trimEnd()}
+</project_instructions>
+`;
+  }
+
+  return prompt;
 };
 
 const runLoop = async (prompt: string): Promise<void> => {
