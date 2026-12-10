@@ -1,6 +1,7 @@
 import { exec } from "node:child_process";
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { access, appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import { dirname, join } from "node:path";
 import OpenAI from "openai";
 import type {
   ChatCompletionMessage,
@@ -143,12 +144,37 @@ const runTool = async (name: string, argsText: string): Promise<string> => {
   }
 };
 
-const systemPrompt = `You are a coding assistant operating inside a coding agent harness. Help users inspect files, run commands, and modify code.
+const isGitRepository = async (): Promise<boolean> => {
+  try {
+    await access(join(process.cwd(), ".git"));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const buildSystemPrompt = async (): Promise<string> => {
+  const cwd = process.cwd().replace(/\\/g, "/");
+  const date = new Date().toISOString().slice(0, 10);
+  const operatingSystem = `${os.type()} (${process.platform})`;
+  const gitRepository = await isGitRepository();
+
+  return `You are a coding assistant operating inside a coding agent harness. Help users inspect files, run commands, and modify code.
 
 <cwd>
-${process.cwd().replace(/\\/g, "/")}
+${cwd}
 </cwd>
+<date>
+${date}
+</date>
+<os>
+${operatingSystem}
+</os>
+<git_repository>
+${gitRepository}
+</git_repository>
 `;
+};
 
 const runLoop = async (prompt: string): Promise<void> => {
   await record({ role: "user", content: prompt });
@@ -178,7 +204,7 @@ const runLoop = async (prompt: string): Promise<void> => {
   }
 };
 
-await record({ role: "system", content: systemPrompt });
+await record({ role: "system", content: await buildSystemPrompt() });
 
 process.stdin.setEncoding("utf8");
 process.stdout.write("> ");
