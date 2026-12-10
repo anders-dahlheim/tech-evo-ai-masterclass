@@ -1,5 +1,11 @@
 import { exec } from "node:child_process";
-import { access, appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  access,
+  appendFile,
+  mkdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import OpenAI from "openai";
@@ -19,7 +25,9 @@ const client = new OpenAI({
 
 const conversation: ChatCompletionMessageParam[] = [];
 
-const appendLog = async (message: ChatCompletionMessageParam): Promise<void> => {
+const appendLog = async (
+  message: ChatCompletionMessageParam,
+): Promise<void> => {
   await appendFile(SESSION_LOG, `${JSON.stringify(message)}\n`);
 };
 
@@ -48,11 +56,12 @@ const toolImplementations: Record<string, (input: any) => Promise<string>> = {
     await writeFile(path, content.replace(oldText, newText), "utf8");
     return `edit: updated ${path}`;
   },
-  bash: ({ command }) => new Promise((resolve) => {
-    exec(command, (_error, stdout, stderr) => {
-      resolve(`${stdout}${stderr}`.trim() || "(no output)");
-    });
-  }),
+  bash: ({ command }) =>
+    new Promise((resolve) => {
+      exec(command, (_error, stdout, stderr) => {
+        resolve(`${stdout}${stderr}`.trim() || "(no output)");
+      });
+    }),
 };
 
 const toolDefinitions: ChatCompletionTool[] = [
@@ -89,7 +98,8 @@ const toolDefinitions: ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "edit",
-      description: "Replace exact text in a file. oldText must appear exactly once.",
+      description:
+        "Replace exact text in a file. oldText must appear exactly once.",
       parameters: {
         type: "object",
         properties: {
@@ -110,7 +120,10 @@ const toolDefinitions: ChatCompletionTool[] = [
         type: "object",
         properties: {
           command: { type: "string", description: "Shell command to run" },
-          timeout: { type: "number", description: "Optional timeout in milliseconds" },
+          timeout: {
+            type: "number",
+            description: "Optional timeout in milliseconds",
+          },
         },
         required: ["command"],
       },
@@ -168,8 +181,6 @@ const buildSystemPrompt = async (): Promise<string> => {
   const gitRepository = await isGitRepository();
   const projectInstructions = await readProjectInstructions();
 
-  // Project instructions go in the system prompt (not a synthetic user message):
-  // they are standing rules for the whole session, same class as role + environment facts.
   let prompt = `You are a coding assistant operating inside a coding agent harness. Help users inspect files, run commands, and modify code.
 
 <cwd>
@@ -206,7 +217,9 @@ const runLoop = async (prompt: string): Promise<void> => {
     if (message.tool_calls?.length) {
       for (const call of message.tool_calls) {
         if (call.type !== "function") continue;
-        console.log(`tool_call: ${call.function.name}(${call.function.arguments})`);
+        console.log(
+          `tool_call: ${call.function.name}(${call.function.arguments})`,
+        );
       }
     }
 
