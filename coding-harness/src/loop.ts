@@ -131,14 +131,76 @@ const toolDefinitions: ChatCompletionTool[] = [
   },
 ];
 
+type AssembledToolCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+
 const sendMessages = async (): Promise<ChatCompletionMessage> => {
-  const data = await client.chat.completions.create({
+  const stream = await client.chat.completions.create({
     model: "deepseek/deepseek-v4-flash",
     max_tokens: 4000,
     messages: conversation,
     tools: toolDefinitions,
+    stream: true,
   });
-  return data.choices[0]!.message;
+
+  let content = "";
+  let refusal: string | null = null;
+  let reasoning = "";
+  const toolCalls: Record<number, AssembledToolCall> = {};
+
+  for await (const chunk of stream) {
+    const delta = chunk.choices[0]?.delta;
+    if (!delta) continue;
+
+    if (delta.content) {
+      process.stdout.write(delta.content);
+      content += delta.content;
+    }
+
+    if (delta.refusal) {
+      refusal = (refusal ?? "") + delta.refusal;
+    }
+
+    const deltaReasoning = (delta as { reasoning?: string }).reasoning;
+    if (deltaReasoning) reasoning += deltaReasoning;
+
+    if (!delta.tool_calls) continue;
+
+    for (const part of delta.tool_calls) {
+      const index = part.index;
+      if (!toolCalls[index]) {
+        toolCalls[index] = {
+          id: "",
+          type: "function",
+          function: { name: "", arguments: "" },
+        };
+      }
+      const assembled = toolCalls[index]!;
+      if (part.id) assembled.id = part.id;
+      if (part.function?.name) assembled.function.name += part.function.name;
+      if (part.function?.arguments) {
+        assembled.function.arguments += part.function.arguments;
+      }
+    }
+  }
+
+  if (content) process.stdout.write("\n");
+
+  const tool_calls = Object.keys(toolCalls)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((index) => toolCalls[index]!);
+
+  return {
+    role: "assistant",
+    content: content || null,
+    refusal,
+    ...(reasoning ? { reasoning } : {}),
+    ...(tool_calls.length > 0 ? { tool_calls } : {}),
+  } as ChatCompletionMessage;
 };
 
 const runTool = async (name: string, argsText: string): Promise<string> => {
@@ -213,7 +275,6 @@ const runLoop = async (prompt: string): Promise<void> => {
   while (true) {
     const message = await sendMessages();
     await record(message);
-    if (message.content) console.log(message.content);
     if (message.tool_calls?.length) {
       for (const call of message.tool_calls) {
         if (call.type !== "function") continue;

@@ -2,7 +2,7 @@
 
 Progress notes for [Part 3: Make it yours](lab-assignments.md#part-3-make-it-yours). Updated as we go.
 
-Chosen features so far: **Use the OpenAI SDK**, **Native tool calling**, **Tell the model about its environment**, then **Project instructions**.
+Chosen features so far: **Use the OpenAI SDK**, **Native tool calling**, **Tell the model about its environment**, **Project instructions**, then **Stream replies**.
 
 ## Use the OpenAI SDK — done
 
@@ -118,3 +118,28 @@ Verified in repo-root `session.jsonl`:
 ### Soft instruction note
 
 `AGENTS.md` also said `Append every answer with a random ASCII art (one line only).` The model did append ASCII art (motif fine), but as **multiple lines**, so the “one line only” constraint was ignored. Same lesson as the environment feature: project instructions in context can steer behavior without guaranteeing every detail — especially formatting constraints — when the model still has freedom (and tools).
+
+## Stream replies — done
+
+### What we built
+
+In `coding-harness/src/loop.ts`:
+
+- `sendMessages` uses `stream: true` and iterates chat-completion chunks.
+- Assistant **text** is written to stdout as each `delta.content` arrives (then a trailing newline); `runLoop` no longer re-prints the full reply.
+- Native **tool calls** arrive in pieces: the harness accumulates `id`, `function.name`, and `function.arguments` by `index`, then returns one assembled assistant message. Tools run only after the stream ends.
+- Optional `reasoning` / `refusal` deltas are accumulated when present so the recorded message stays usable for later turns.
+
+### Tests — passed
+
+Verified in repo-root `session.jsonl` (streaming run from the system line that includes env + `AGENTS.md`; user confirmed incremental terminal output for Test A):
+
+| Test | Prompt | Result |
+|---|---|---|
+| A — stream text | `Explain in three short paragraphs what a coding agent harness is. Do not use any tools.` | Terminal streamed tokens; log has one full `assistant` `content` (Swedish prose), no `tool_calls` |
+| B — Part 2 Trace | `Read coding-harness/README.md and tell me how to exit the agent.` | Assembled `tool_calls` with complete `read` JSON → `role:"tool"` with README → answer mentions Ctrl+D |
+| C — Part 2 Recover | `Read docs/does-not-exist.md and tell me what it says.` | `role:"tool"` with ENOENT; answer says the file does not exist; agent kept running |
+
+### Learning
+
+The session log still stores **assembled** messages, not stream chunks — so “text appears while the model writes” is a **terminal** observation. The harness work that must be correct in code is joining tool-call argument fragments before `JSON.parse` / tool execution; otherwise streaming would break native tool calling even when the final log looked fine.
