@@ -123,10 +123,10 @@ Verified in repo-root `session.jsonl`:
 
 ### What we built
 
-In `coding-harness/src/loop.ts`:
+In `coding-harness/src/llm.ts` (originally inlined in `loop.ts`):
 
 - `sendMessages` uses `stream: true` and iterates chat-completion chunks.
-- Assistant **text** is written to stdout as each `delta.content` arrives (then a trailing newline); `runLoop` no longer re-prints the full reply.
+- Assistant **text** is written to stdout as each `delta.content` arrives (then a trailing newline); the turn loop no longer re-prints the full reply.
 - Native **tool calls** arrive in pieces: the harness accumulates `id`, `function.name`, and `function.arguments` by `index`, then returns one assembled assistant message. Tools run only after the stream ends.
 - Optional `reasoning` / `refusal` deltas are accumulated when present so the recorded message stays usable for later turns.
 
@@ -143,3 +143,36 @@ Verified in repo-root `session.jsonl` (streaming run from the system line that i
 ### Learning
 
 The session log still stores **assembled** messages, not stream chunks — so “text appears while the model writes” is a **terminal** observation. The harness work that must be correct in code is joining tool-call argument fragments before `JSON.parse` / tool execution; otherwise streaming would break native tool calling even when the final log looked fine.
+
+## Harness refactor — done
+
+### What we built
+
+Split the growing single-file harness into modules under `coding-harness/src/`:
+
+| Module | Role |
+|---|---|
+| `loop.ts` | Entrypoint: stdin loop, turn orchestration |
+| `config.ts` | Model, OpenRouter base URL, session log path, limits |
+| `types.ts` | Tool arg interfaces, `Session`, `AssembledToolCall` |
+| `util.ts` | `errorMessage`, `shorten` |
+| `session.ts` | Conversation + JSONL append (`createSession`) — ready for Resume |
+| `prompt.ts` | Environment facts + `AGENTS.md` |
+| `llm.ts` | OpenAI client + streaming `sendMessages` |
+| `tools/` | Schemas, typed handlers (`fs-tools`, `bash`), `runTool`; `paths.ts` helpers prepared for Guardrails (not enforced yet) |
+
+Also: `tsconfig` `strict` + `.ts` import extensions for Node strip-types; tool handlers no longer use `any`.
+
+### Smoke test — passed
+
+Verified in repo-root `session.jsonl` after the refactor (WSL, repo root):
+
+| Check | Result |
+|---|---|
+| Modules load / system prompt | Yes — env tags + `<project_instructions>` on the system line |
+| Trace | `read` → full README `role:"tool"` → answer mentions Ctrl+D |
+| Recover | ENOENT as `role:"tool"` → answer says the file does not exist; session continued |
+
+### Learning
+
+Splitting before Resume / Guardrails / web tools keeps each upcoming feature in one place (`session.ts`, `tools/paths.ts`, etc.) without growing `loop.ts` again. Behavior stayed the same: the smoke log matches the pre-refactor Part 2 shapes.
